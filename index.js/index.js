@@ -10,22 +10,11 @@ const PORT = parseInt(process.env.PORT || "3000", 10);
 // match, which is one of the easiest ways to get "sometimes it works".
 const FREE_MEMBER_ROLE_ID = (process.env.FREE_MEMBER_ROLE_ID || "").trim();
 const STUDENT_ROLE_ID     = (process.env.STUDENT_ROLE_ID     || "").trim();
-const VIP_ROLE_ID         = (process.env.VIP_ROLE_ID         || "").trim();
-const TEACHER_ROLE_ID     = (process.env.TEACHER_ROLE_ID     || "").trim();
-const MOD_ROLE_ID         = (process.env.MOD_ROLE_ID         || "").trim();
 
 // How often to run a full safety sweep across every member (ms). Shorter than
 // before so missed events get reconciled faster. Override with SWEEP_MINUTES.
 const SWEEP_INTERVAL_MS =
   parseInt(process.env.SWEEP_MINUTES || "5", 10) * 60 * 1000;
-
-// Any role in this list will remove Free Member
-const BLOCKING_FREE_MEMBER_ROLE_IDS = [
-  STUDENT_ROLE_ID,
-  VIP_ROLE_ID,
-  TEACHER_ROLE_ID,
-  MOD_ROLE_ID,
-];
 
 // ----- ENV VALIDATION --------------------------------------------------------
 // Fail fast and loudly if any role ID is missing. Without this the bot will
@@ -35,9 +24,6 @@ const required = {
   DISCORD_TOKEN: TOKEN,
   FREE_MEMBER_ROLE_ID,
   STUDENT_ROLE_ID,
-  VIP_ROLE_ID,
-  TEACHER_ROLE_ID,
-  MOD_ROLE_ID,
 };
 const missing = Object.entries(required)
   .filter(([, v]) => !v)
@@ -70,23 +56,19 @@ async function cleanRoles(member, context = "event") {
 
   const hasFreeMember = member.roles.cache.has(FREE_MEMBER_ROLE_ID);
   const hasStudent   = member.roles.cache.has(STUDENT_ROLE_ID);
-  const hasVIP       = member.roles.cache.has(VIP_ROLE_ID);
 
-  const hasBlocking = BLOCKING_FREE_MEMBER_ROLE_IDS.some((id) =>
-    member.roles.cache.has(id)
-  );
-
-  let changed = false;
-
-  // Rule 1: If they have Student/VIP/Teacher/Mod, remove Free Member
-  if (hasFreeMember && hasBlocking) {
+  // The ONLY rule: if a member has BOTH Free Member AND Student,
+  // remove Free Member and keep Student. Nothing else is touched.
+  if (hasFreeMember && hasStudent) {
     try {
       await member.roles.remove(
         FREE_MEMBER_ROLE_ID,
-        `Has paid/staff role (${context})`
+        `Has Student role (${context})`
       );
-      console.log(`[${context}] ✂ Removed Free Member from ${member.user.tag}`);
-      changed = true;
+      console.log(
+        `[${context}] ✂ Removed Free Member from ${member.user.tag} (has Student)`
+      );
+      return true;
     } catch (err) {
       console.error(
         `[${context}] ✗ Failed removing Free Member from ${member.user.tag}: ${
@@ -96,27 +78,7 @@ async function cleanRoles(member, context = "event") {
     }
   }
 
-  // Rule 2: If they have VIP, remove Student
-  if (hasVIP && hasStudent) {
-    try {
-      await member.roles.remove(
-        STUDENT_ROLE_ID,
-        `Upgraded to VIP (${context})`
-      );
-      console.log(
-        `[${context}] ✂ Removed Student from ${member.user.tag} (has VIP)`
-      );
-      changed = true;
-    } catch (err) {
-      console.error(
-        `[${context}] ✗ Failed removing Student from ${member.user.tag}: ${
-          err?.message || err
-        }`
-      );
-    }
-  }
-
-  return changed;
+  return false;
 }
 
 // Full sweep: catches any members whose role-update event the bot missed
